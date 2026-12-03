@@ -5,6 +5,8 @@ import { openDb } from '../lib/db.js';
 import { createFeed, readLeaderboard, readEarnings } from '../lib/feed.js';
 import { splitByPlace, leaderboardMoney, matchEvent } from '../lib/payouts.js';
 import { parsePayoutTable } from '../lib/parse.js';
+import { currentTournament } from '../public/board.js';
+import { ranks } from '../public/live.js';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -158,4 +160,22 @@ test('live scores, hidden picks, and loading results', async (t) => {
   await call(`/api/admin/tournaments/${id}/feed`, 'PUT', { eventId: '' });
   assert.equal((await call(`/api/tournaments/${id}/live`)).data.available, false);
   assert.equal((await call(`/api/admin/tournaments/${id}/feed`, 'PUT', { eventId: 'http://x' })).status, 400);
+});
+
+test('the leaderboard page opens on the right tournament', () => {
+  const now = Date.parse('2027-03-12T12:00:00Z');
+  const t = (id, lockAt, isFinal = false) => ({ id, lockAt, isFinal });
+  const played = t(1, '2027-02-18T00:00:00Z', true);
+  const playing = t(2, '2027-03-11T12:00:00Z');
+  const next = t(3, '2027-03-18T11:00:00Z');
+  const later = t(4, '2027-04-08T11:00:00Z');
+  assert.equal(currentTournament([later, next, playing, played], now).id, 2, 'in play beats next week');
+  assert.equal(currentTournament([played, next, later], now).id, 3);
+  assert.equal(currentTournament([played, later], now).id, 1);
+  assert.equal(currentTournament([later], now).id, 4);
+  assert.equal(currentTournament([], now), undefined);
+});
+
+test('teams with equal projected money share a place', () => {
+  assert.deepEqual(ranks([{ money: 9 }, { money: 5 }, { money: 5 }, { money: 1 }]), ['1', 'T2', 'T2', '4']);
 });

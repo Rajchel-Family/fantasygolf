@@ -13,6 +13,7 @@ const STATIC = {
   '/admin.js': ['admin.js', 'text/javascript'],
   '/ui.js': ['ui.js', 'text/javascript'],
   '/live.js': ['live.js', 'text/javascript'],
+  '/board.js': ['board.js', 'text/javascript'],
   '/styles.css': ['styles.css', 'text/css'],
 };
 

@@ -101,6 +101,7 @@ h3 { font-size: .95rem; margin: .75rem 0 .25rem; }
 .entry summary::before { content: '▸'; color: var(--muted); }
 .entry[open] summary::before { content: '▾'; }
 .entry summary span:first-of-type { margin-right: auto; }
+.place { display: inline-block; min-width: 2.4rem; font-variant-numeric: tabular-nums; }
 details.entry { margin-top: 0; }
 .entry li { gap: .75rem; white-space: pre-wrap; }
 details { margin-top: .75rem; }

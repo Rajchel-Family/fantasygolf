@@ -1,6 +1,7 @@
 import { h, api, money, when, stageName, toast, attempt, field, input, form, dataTable } from './ui.js';
 import { commissionerPage } from './admin.js';
 import { liveCard } from './live.js';
+import { leaderboardPage } from './board.js';
 
 const root = document.getElementById('app');
 let state;
@@ -256,6 +257,7 @@ function header(section) {
     h('a', { href: '#/', class: 'brand' }, '⛳ ', state.league?.name ?? 'Fantasy Golf'),
     state.me && h('nav', {},
       link('#/', 'Money list', ''),
+      link('#/leaderboard', 'Leaderboard', 'leaderboard'),
       link('#/tournaments', 'Tournaments', 'tournaments'),
       link('#/playoffs', 'Playoffs', 'playoffs'),
       state.me.isCommissioner && link('#/commissioner', 'Commissioner', 'commissioner'),
@@ -270,6 +272,7 @@ async function render() {
     let page;
     if (state.setupNeeded) page = setupPage();
     else if (!state.me) page = welcomePage(section === 'join' ? 'join' : 'login');
+    else if (section === 'leaderboard') page = await leaderboardPage(rest[0], state.me.id);
     else if (section === 'tournaments') page = await tournamentsPage();
     else if (section === 't') page = await tournamentPage(rest[0]);
     else if (section === 'playoffs') page = await playoffsPage();

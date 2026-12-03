@@ -91,9 +91,10 @@ Live scores and prize money come from the Slash Golf **Live Golf Data** API.
 
 ### How it behaves
 
-- During tournament week each tournament page shows the leaderboard. After the
-  lock it also ranks the league's teams for the week. Money shown during play is
-  a projection until the commissioner posts results.
+- The **Leaderboard** page shows the current tournament: fantasy teams ranked by
+  what they would earn if it ended now, then the golfers. Tournament pages show a
+  shorter version. Other teams appear after the lock, and money shown during play
+  is a projection until the commissioner posts results.
 - To stay inside the free plan's 250 monthly requests, the app asks at most once
   every 20 minutes during play, saves every answer, and stops at 240 requests in
   any 31 days. `GOLF_API_MONTHLY_LIMIT` changes that cap. Other apps using the
