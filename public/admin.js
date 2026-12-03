@@ -94,8 +94,46 @@ async function overview({ state, render, reload }) {
   return [invite, schedule, rules, roster];
 }
 
+function feedCards(id, feed, render) {
+  const matched = feed.matched ? `Automatic (${feed.matched.name})` : 'Automatic (no match by name)';
+  const options = [...feed.events];
+  if (feed.espnId && !options.some((e) => e.id === feed.espnId)) options.push({ id: feed.espnId, name: `Event ${feed.espnId}`, date: '' });
+  const choice = h('select', { 'aria-label': 'ESPN event', value: feed.espnId ?? 'auto' },
+    h('option', { value: 'auto' }, matched),
+    options.map((e) => h('option', { value: e.id }, `${e.name} ${e.date}`)),
+    h('option', { value: '' }, 'Off'));
+
+  const tableText = h('textarea', {
+    rows: 8, 'aria-label': 'Payout table', placeholder: '1st  $1,000,000\n2nd  $450,000\n3rd  $300,000',
+    value: feed.payoutTable.map((a, i) => `${i + 1}  ${money(a)}`).join('\n'),
+  });
+
+  return h('section', { class: 'card' },
+    h('h2', {}, 'Live leaderboard (ESPN)'),
+    h('p', { class: 'muted' }, 'Choose which ESPN event this is. The list shows events near the lock date.'),
+    feed.error && h('p', { class: 'notice' }, feed.error),
+    choice,
+    h('div', { class: 'actions' }, h('button', {
+      onclick: () => attempt(async () => {
+        await api(`/api/admin/tournaments/${id}/feed`, 'PUT', { espnId: choice.value === 'auto' ? null : choice.value });
+        toast('Saved.');
+        render();
+      }),
+    }, 'Save event')),
+    h('details', {}, h('summary', {}, `Payout table${feed.payoutTable.length ? ` (${feed.payoutTable.length} places)` : ' (optional)'}`),
+      h('p', { class: 'muted' }, 'Needed when ESPN has no prize money for an event. One amount per line, first place first. Ties are split for you.'),
+      tableText,
+      h('div', { class: 'actions' }, h('button', {
+        onclick: () => attempt(async () => {
+          const r = await api(`/api/admin/tournaments/${id}/payout-table`, 'PUT', { text: tableText.value });
+          toast(r.places ? `Saved ${r.places} places, ${money(r.total)} in all.` : 'Payout table cleared.');
+          render();
+        }),
+      }, 'Save payout table'))));
+}
+
 async function manage(id, { render }) {
-  const t = await api(`/api/tournaments/${id}`);
+  const [t, feed] = await Promise.all([api(`/api/tournaments/${id}`), api(`/api/admin/tournaments/${id}/feed`)]);
 
   const fieldText = h('textarea', {
     rows: 12, 'aria-label': 'Field list', placeholder: 'Scottie Scheffler, 46\nRory McIlroy, 39',
@@ -127,11 +165,11 @@ async function manage(id, { render }) {
     oninput: () => { preview.replaceChildren(); },
   });
   const preview = h('div', {});
-  const check = () => attempt(async () => {
+  const check = (notes = []) => attempt(async () => {
     const r = await api(`/api/admin/tournaments/${id}/results/preview`, 'POST', { text: resultText.value });
     preview.replaceChildren(...[
       r.errors.length && h('p', { class: 'notice' }, r.errors.join(' ')),
-      r.warnings.length && h('ul', { class: 'notice' }, r.warnings.map((w) => h('li', {}, w))),
+      (notes.length || r.warnings.length) && h('ul', { class: 'notice' }, [...notes, ...r.warnings].map((w) => h('li', {}, w))),
       r.unmatched.length && h('details', {},
         h('summary', {}, `${r.unmatched.length} paid lines match nobody in this field`),
         h('pre', {}, r.unmatched.join('\n'))),
@@ -151,10 +189,17 @@ async function manage(id, { render }) {
     !t.locked
       ? h('p', { class: 'muted' }, `Available after picks lock, ${when(t.lockAt)}.`)
       : [
-        h('p', { class: 'muted' }, 'Paste the final leaderboard or a list of names and prize money, then check it before posting.'),
+        h('p', { class: 'muted' }, 'Load the finished leaderboard from ESPN, or paste names and prize money. Check it before posting.'),
+        h('div', { class: 'actions' }, h('button', {
+          onclick: () => attempt(async () => {
+            const r = await api(`/api/admin/tournaments/${id}/feed-results`, 'POST');
+            resultText.value = r.text;
+            await check([`Loaded from ESPN: ${r.eventName}.`, ...r.warnings]);
+          }),
+        }, 'Load from ESPN')),
         resultText,
         h('div', { class: 'actions' },
-          h('button', { class: 'secondary', onclick: check }, 'Check results'),
+          h('button', { class: 'secondary', onclick: () => check() }, 'Check results'),
           t.isFinal && h('button', {
             class: 'secondary',
             onclick: () => attempt(async () => {
@@ -187,7 +232,7 @@ async function manage(id, { render }) {
       h('a', { href: '#/commissioner' }, '← Commissioner'),
       h('h1', {}, t.name),
       h('p', { class: 'muted' }, `${stageName(t.stage)} · ${t.locked ? 'Locked' : 'Locks'} ${when(t.lockAt)}`)),
-    fieldCard, resultCard, details,
+    fieldCard, feedCards(id, feed, render), resultCard, details,
   ];
 }
 

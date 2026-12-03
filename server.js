@@ -5,12 +5,14 @@ import { join } from 'node:path';
 import { openDb } from './lib/db.js';
 import { buildRoutes, HttpError } from './lib/api.js';
 import { sessionUser, randomCode, SESSION_DAYS } from './lib/auth.js';
+import { createFeed } from './lib/feed.js';
 
 const STATIC = {
   '/': ['index.html', 'text/html'],
   '/app.js': ['app.js', 'text/javascript'],
   '/admin.js': ['admin.js', 'text/javascript'],
   '/ui.js': ['ui.js', 'text/javascript'],
+  '/live.js': ['live.js', 'text/javascript'],
   '/styles.css': ['styles.css', 'text/css'],
 };
 
@@ -37,9 +39,9 @@ async function readJson(req) {
   throw new HttpError(400, 'Invalid request.');
 }
 
-export function createApp({ dbPath, setupCode, now = Date.now, behindRailway = false }) {
+export function createApp({ dbPath, setupCode, now = Date.now, behindRailway = false, feed = createFeed({ now }) }) {
   const db = openDb(dbPath);
-  const routes = buildRoutes({ db, now, setupCode }).map(([method, path, access, handler]) => ({
+  const routes = buildRoutes({ db, now, setupCode, feed }).map(([method, path, access, handler]) => ({
     method, access, handler,
     pattern: new RegExp(`^${path.replace(/:(\w+)/g, '(?<$1>\\d+)')}$`),
   }));

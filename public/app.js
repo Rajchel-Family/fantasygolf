@@ -1,5 +1,6 @@
 import { h, api, money, when, stageName, toast, attempt, field, input, form, dataTable } from './ui.js';
 import { commissionerPage } from './admin.js';
+import { liveCard } from './live.js';
 
 const root = document.getElementById('app');
 let state;
@@ -188,6 +189,7 @@ async function tournamentPage(id) {
       h('h1', {}, t.name),
       h('p', { class: 'muted' }, [t.course, `${t.locked ? 'Locked' : 'Picks lock'} ${when(t.lockAt)}`].filter(Boolean).join(' · ')),
       state.me.isCommissioner && h('a', { class: 'button secondary', href: `#/commissioner/t/${t.id}` }, 'Manage field and results')),
+    !t.isFinal && Date.parse(t.lockAt) - Date.now() < 7 * 86_400_000 && liveCard(t, state.me.id),
     body,
   ];
 }

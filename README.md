@@ -70,11 +70,32 @@ Each tournament:
    load the starter list and edit it.
 2. **Picks**: members choose 4 golfers under the cap until the lock time. Other
    teams' picks stay hidden until then.
-3. **Payouts**: after the event, paste the leaderboard or `name  $amount` lines,
-   check the matches, and post. The money list updates.
+3. **Payouts**: after the event, choose **Load from ESPN** (or paste the
+   leaderboard or `name  $amount` lines), check the matches, and post. The money
+   list updates.
 
 Playoffs open once all regular season tournaments have results. Post each
 playoff event's results before the next one locks.
+
+## Live leaderboard
+
+During tournament week each tournament page shows ESPN's leaderboard, refreshed
+about once a minute. After the lock it also ranks the league's teams for the
+week. Money shown during play is a projection and does not touch the money list
+until the commissioner posts results.
+
+- The app matches the ESPN event by name. If it picks none or the wrong one,
+  choose it on the tournament's Commissioner page.
+- Final prize money comes from ESPN when ESPN has it.
+- Some events, including the Hero World Challenge, have had no prize money in
+  ESPN's feed. Save a **payout table** (one amount per line, first place first)
+  and ties are split for you. `events/hero-world-challenge-payouts-2025.txt` has
+  the 2025 Hero amounts; no 2026 table was found.
+- Without a payout table, projections use a typical split of the purse. Those
+  estimates can't be loaded as results.
+- ESPN's feed is free but unofficial and undocumented. It can change or stop
+  without notice, and ESPN's terms may not allow automated use. Pasting results
+  always works.
 
 ## Rules you can change (Commissioner page)
 
@@ -95,4 +116,4 @@ Ties are broken by playoff money, then regular season finish.
   disagreed.
 - Golfer salaries are made-up starting values, and the golfer list is not a real
   tournament field.
-- Payouts are entered by the commissioner; there is no live scoring feed.
+- Always check loaded payouts against an official source before posting.
