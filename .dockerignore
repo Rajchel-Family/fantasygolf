@@ -1,0 +1,5 @@
+data/
+test/
+.claude/
+.git/
+.env
