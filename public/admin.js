@@ -97,8 +97,8 @@ async function overview({ state, render, reload }) {
 function feedCards(id, feed, render) {
   const matched = feed.matched ? `Automatic (${feed.matched.name})` : 'Automatic (no match by name)';
   const options = [...feed.events];
-  if (feed.espnId && !options.some((e) => e.id === feed.espnId)) options.push({ id: feed.espnId, name: `Event ${feed.espnId}`, date: '' });
-  const choice = h('select', { 'aria-label': 'ESPN event', value: feed.espnId ?? 'auto' },
+  if (feed.eventId && !options.some((e) => e.id === feed.eventId)) options.push({ id: feed.eventId, name: `Event ${feed.eventId}`, date: '' });
+  const choice = h('select', { 'aria-label': 'Live scoring event', value: feed.eventId ?? 'auto' },
     h('option', { value: 'auto' }, matched),
     options.map((e) => h('option', { value: e.id }, `${e.name} ${e.date}`)),
     h('option', { value: '' }, 'Off'));
@@ -109,19 +109,20 @@ function feedCards(id, feed, render) {
   });
 
   return h('section', { class: 'card' },
-    h('h2', {}, 'Live leaderboard (ESPN)'),
-    h('p', { class: 'muted' }, 'Choose which ESPN event this is. The list shows events near the lock date.'),
+    h('h2', {}, 'Live leaderboard (Slash Golf)'),
+    h('p', { class: 'muted' }, 'Choose which event this is. The list shows events near the lock date.'),
+    feed.usage.configured && h('p', { class: 'muted' }, `${feed.usage.used} of ${feed.usage.limit} requests used in the last 31 days.`),
     feed.error && h('p', { class: 'notice' }, feed.error),
     choice,
     h('div', { class: 'actions' }, h('button', {
       onclick: () => attempt(async () => {
-        await api(`/api/admin/tournaments/${id}/feed`, 'PUT', { espnId: choice.value === 'auto' ? null : choice.value });
+        await api(`/api/admin/tournaments/${id}/feed`, 'PUT', { eventId: choice.value === 'auto' ? null : choice.value });
         toast('Saved.');
         render();
       }),
     }, 'Save event')),
     h('details', {}, h('summary', {}, `Payout table${feed.payoutTable.length ? ` (${feed.payoutTable.length} places)` : ' (optional)'}`),
-      h('p', { class: 'muted' }, 'Needed when ESPN has no prize money for an event. One amount per line, first place first. Ties are split for you.'),
+      h('p', { class: 'muted' }, 'Needed when the feed has no prize money for an event. One amount per line, first place first. Ties are split for you.'),
       tableText,
       h('div', { class: 'actions' }, h('button', {
         onclick: () => attempt(async () => {
@@ -189,14 +190,14 @@ async function manage(id, { render }) {
     !t.locked
       ? h('p', { class: 'muted' }, `Available after picks lock, ${when(t.lockAt)}.`)
       : [
-        h('p', { class: 'muted' }, 'Load the finished leaderboard from ESPN, or paste names and prize money. Check it before posting.'),
+        h('p', { class: 'muted' }, 'Load the finished results from Slash Golf, or paste names and prize money. Check them before posting.'),
         h('div', { class: 'actions' }, h('button', {
           onclick: () => attempt(async () => {
             const r = await api(`/api/admin/tournaments/${id}/feed-results`, 'POST');
             resultText.value = r.text;
-            await check([`Loaded from ESPN: ${r.eventName}.`, ...r.warnings]);
+            await check([`Loaded from Slash Golf: ${r.eventName}.`, ...r.warnings]);
           }),
-        }, 'Load from ESPN')),
+        }, 'Load from Slash Golf')),
         resultText,
         h('div', { class: 'actions' },
           h('button', { class: 'secondary', onclick: () => check() }, 'Check results'),

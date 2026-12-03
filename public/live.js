@@ -3,13 +3,12 @@ import { h, api, money, dataTable } from './ui.js';
 
 const REFRESH = 60_000;
 const SOURCE = {
-  official: 'Prize money from ESPN.',
+  official: 'Official prize money.',
   table: 'Money based on the commissioner’s payout table.',
   estimate: 'Money is an estimate based on a typical split of the purse.',
 };
 
 const time = (iso) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-const progress = (p) => (p.teeTime ? time(p.teeTime) : p.thru);
 
 export function liveCard(tournament, myTeamId) {
   const card = h('section', { class: 'card' }, h('h2', {}, 'Live leaderboard'), h('p', { class: 'muted' }, 'Loading…'));
@@ -41,12 +40,12 @@ export function liveCard(tournament, myTeamId) {
         h('h3', {}, 'Golfers')),
       dataTable(
         [['Pos', 'num'], ['Golfer', ''], ['Score', 'num'], ['Thru', 'num wide-only'], ...(hasMoney ? [[moneyHeading, 'num strong']] : [])],
-        players.map((p) => [p.position, p.name, p.toPar, progress(p), ...(hasMoney ? [money(p.money)] : [])]),
+        players.map((p) => [p.position, p.name, p.toPar, p.thru, ...(hasMoney ? [money(p.money)] : [])]),
         players.map((p) => (p.mine ? 'mine' : '')),
       ),
       data.players.length > 10 && h('button', { class: 'secondary', onclick: () => { showAll = !showAll; draw(); } },
         showAll ? 'Show fewer' : `Show all ${data.players.length}`),
-      h('small', {}, `${hasMoney ? `${SOURCE[data.source]} ` : ''}${final ? '' : 'Nothing counts until the commissioner posts results. '}Scores from ESPN.`),
+      h('small', {}, `${hasMoney ? `${SOURCE[data.source]} ` : ''}${final ? '' : 'Nothing counts until the commissioner posts results. '}Scores from Slash Golf, refreshed about every 20 minutes.`),
     ].filter(Boolean));
   }
 

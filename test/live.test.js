@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from '../server.js';
 import { openDb } from '../lib/db.js';
-import { createFeed, readLeaderboard } from '../lib/feed.js';
+import { createFeed, readLeaderboard, readEarnings } from '../lib/feed.js';
 import { splitByPlace, leaderboardMoney, matchEvent } from '../lib/payouts.js';
 import { parsePayoutTable } from '../lib/parse.js';
 import { DatabaseSync } from 'node:sqlite';
@@ -12,15 +12,16 @@ import { join } from 'node:path';
 
 const heroTable = parsePayoutTable(readFileSync(new URL('../events/hero-world-challenge-payouts-2025.txt', import.meta.url), 'utf8')).amounts;
 
-// Same shape as ESPN's answers, trimmed to what the app reads.
-const competitor = (name, position, order, { earnings = 0, type = 'STATUS_IN_PROGRESS', state = 'in', toPar = '-1' } = {}) => ({
-  athlete: { displayName: name }, sortOrder: order, earnings,
-  status: { type: { name: type, state, shortDetail: type === 'STATUS_CUT' ? 'CUT' : '' }, position: { displayName: position }, displayThru: '13' },
-  statistics: [{ name: 'scoreToPar', displayValue: toPar }],
-});
-const board = (state, competitors) => ({
-  events: [{ id: '900', name: 'Hero World Challenge', purse: 5000000, competitions: [{ status: { type: { state, detail: state === 'post' ? 'Final' : 'Round 1 - In Progress' } }, competitors }] }],
-});
+// Shaped like the published Slash Golf API description.
+const row = (name, position, { status = 'active', total = '-1' } = {}) => {
+  const [firstName, ...rest] = name.split(' ');
+  return { playerId: name, firstName, lastName: rest.join(' '), position, status, total, roundComplete: false };
+};
+const board = (status, rows) => ({ status, roundId: { $numberInt: '1' }, roundStatus: status, leaderboardRows: rows });
+const schedule = {
+  schedule: [{ tournId: '478', name: 'Hero World Challenge', purse: { $numberInt: '5000000' },
+    date: { start: { $date: { $numberLong: String(Date.parse('2026-12-03T00:00:00Z')) } }, end: '2026-12-06T00:00:00Z' } }],
+};
 
 test('payout table reads common formats and rejects mistakes', () => {
   assert.equal(heroTable.length, 20);
@@ -37,14 +38,19 @@ test('tied golfers split the places they cover, and cut golfers get nothing', ()
 });
 
 test('leaderboard is read, and money is labelled by where it came from', () => {
-  const live = readLeaderboard(board('in', [competitor('A One', '1', 1), competitor('B Two', '-', 2, { type: 'STATUS_CUT' })]));
+  const live = readLeaderboard(board('In Progress', [row('A One', '1'), row('B Two', '-', { status: 'cut' })]));
+  assert.equal(live.state, 'in');
+  assert.equal(live.statusText, 'Round 1 - In Progress');
   assert.equal(live.players[1].out, true);
   assert.equal(live.players[1].position, 'CUT');
   assert.equal(live.players[0].toPar, '-1');
-  assert.deepEqual(leaderboardMoney(live, []), { source: 'estimate', amounts: [900000, 0] });
-  assert.equal(leaderboardMoney(live, heroTable).source, 'table');
-  const done = readLeaderboard(board('post', [competitor('A One', '1', 1, { earnings: 4500000 })]));
+  const withPurse = { ...live, purse: 5000000 };
+  assert.deepEqual(leaderboardMoney(withPurse, []), { source: 'estimate', amounts: [900000, 0] });
+  assert.equal(leaderboardMoney(withPurse, heroTable).source, 'table');
+  const done = readLeaderboard(board('Official', [row('A One', '1')]));
+  done.players[0].earnings = readEarnings({ leaderboard: [{ playerId: 'A One', earnings: { $numberInt: '4500000' } }] }).get('A One');
   assert.deepEqual(leaderboardMoney(done, heroTable), { source: 'official', amounts: [4500000] });
+  assert.throws(() => readLeaderboard({ message: 'nope' }), /Unexpected/);
 });
 
 test('events are matched by name only when the match is clear', () => {
@@ -55,20 +61,36 @@ test('events are matched by name only when the match is clear', () => {
   assert.equal(matchEvent('Masters Tournament', events), null);
 });
 
-test('the feed reuses answers and keeps the last good one if ESPN fails', async () => {
-  let clock = 0;
-  let calls = 0;
+test('requests are saved, capped, and sent with the key', async () => {
+  let clock = Date.parse('2026-12-03T18:00:00Z');
+  const sent = [];
   let broken = false;
-  const feed = createFeed({ now: () => clock, fetchJson: async () => { calls++; if (broken) throw new Error('down'); return board('in', []); } });
-  await Promise.all([feed.leaderboard('900'), feed.leaderboard('900')]);
-  await feed.leaderboard('900');
-  assert.equal(calls, 1);
+  const db = openDb(':memory:');
+  const make = (limit) => createFeed({ db, key: 'test-key', limit, now: () => clock, fetchJson: async (url, headers) => {
+    sent.push(url);
+    assert.equal(headers['x-rapidapi-key'], 'test-key');
+    if (broken) throw new Error('down');
+    return url.includes('/schedule') ? schedule : board('In Progress', [row('A One', '1')]);
+  } });
+  const feed = make(3);
+  assert.deepEqual((await feed.events('2026-12-04T12:00:00Z')).map((e) => e.id), ['2026-478']);
+  await Promise.all([feed.leaderboard('2026-478'), feed.leaderboard('2026-478')]);
+  assert.equal(sent.length, 2, 'one schedule and one leaderboard request');
+  await make(3).leaderboard('2026-478'); // as after a restart
+  assert.equal(sent.length, 2);
+  clock += 21 * 60_000;
   broken = true;
-  clock = 120_000;
-  const old = await feed.leaderboard('900');
-  assert.equal(old.fetchedAt, new Date(0).toISOString());
-  await assert.rejects(feed.leaderboard('901'));
+  const old = await feed.leaderboard('2026-478');
+  assert.equal(old.fetchedAt, '2026-12-03T18:00:00.000Z', 'the last good answer is kept');
+  assert.equal(sent.length, 3);
+  await feed.leaderboard('2026-478');
+  assert.equal(sent.length, 3, 'a failure is not retried at once');
+  clock += 60 * 60_000;
+  await feed.leaderboard('2026-478');
+  assert.equal(sent.length, 3, 'nothing is sent past the cap');
+  assert.equal(feed.usage().used, 3);
   await assert.rejects(feed.leaderboard('../x'));
+  await assert.rejects(createFeed({ db: openDb(':memory:') }).events('2026-12-04T12:00:00Z'), /GOLF_API_KEY/);
 });
 
 test('a league saved before the live feed gains the new columns', () => {
@@ -80,22 +102,21 @@ test('a league saved before the live feed gains the new columns', () => {
   old.close();
   openDb(path).close();
   const db = openDb(path);
-  assert.deepEqual({ ...db.prepare('SELECT name, espn_id, payout_table FROM tournaments').get() }, { name: 'Kept', espn_id: null, payout_table: null });
+  assert.deepEqual({ ...db.prepare('SELECT name, feed_id, payout_table FROM tournaments').get() }, { name: 'Kept', feed_id: null, payout_table: null });
   db.close();
   rmSync(dir, { recursive: true });
 });
 
 test('live scores, hidden picks, and loading results', async (t) => {
   let clock = Date.parse('2026-12-03T18:00:00Z');
-  let state = 'in';
+  let status = 'In Progress';
   const names = ['Alpha Ace', 'Bravo Birdie', 'Charlie Chip', 'Delta Draw', 'Echo Eagle'];
-  const feed = createFeed({
-    now: () => clock,
-    fetchJson: async (url) => (url.includes('scoreboard')
-      ? { events: [{ id: '900', name: 'Hero World Challenge', date: '2026-12-03T05:00Z' }] }
-      : board(state, names.slice(0, 4).map((n, i) => competitor(n, String(i + 1), i + 1, { state })))),
-  });
-  const { server } = createApp({ dbPath: ':memory:', setupCode: 'S', now: () => clock, feed });
+  const fetchJson = async (url) => {
+    if (url.includes('/schedule')) return schedule;
+    if (url.includes('/earnings')) return { leaderboard: [] }; // not published yet
+    return board(status, names.slice(0, 4).map((n, i) => row(n, String(i + 1))));
+  };
+  const { server } = createApp({ dbPath: ':memory:', setupCode: 'S', now: () => clock, feedOptions: { key: 'test-key', fetchJson } });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
   t.after(() => server.close());
   let cookie = '';
@@ -125,7 +146,7 @@ test('live scores, hidden picks, and loading results', async (t) => {
   assert.equal(live.teams[0].money, 1800);
   assert.match((await call(`/api/admin/tournaments/${id}/feed-results`, 'POST', {})).data.error, /finished/);
 
-  state = 'post';
+  status = 'Official';
   clock = Date.parse('2026-12-07T00:00:00Z');
   const loaded = (await call(`/api/admin/tournaments/${id}/feed-results`, 'POST', {})).data;
   assert.equal(loaded.warnings.length, 1);
@@ -134,7 +155,7 @@ test('live scores, hidden picks, and loading results', async (t) => {
   assert.equal((await call('/api/standings')).data.moneyList[0].money, 1800);
 
   await call(`/api/admin/tournaments/${id}/reopen`, 'POST', {});
-  await call(`/api/admin/tournaments/${id}/feed`, 'PUT', { espnId: '' });
+  await call(`/api/admin/tournaments/${id}/feed`, 'PUT', { eventId: '' });
   assert.equal((await call(`/api/tournaments/${id}/live`)).data.available, false);
-  assert.equal((await call(`/api/admin/tournaments/${id}/feed`, 'PUT', { espnId: 'http://x' })).status, 400);
+  assert.equal((await call(`/api/admin/tournaments/${id}/feed`, 'PUT', { eventId: 'http://x' })).status, 400);
 });

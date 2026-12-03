@@ -70,7 +70,7 @@ Each tournament:
    load the starter list and edit it.
 2. **Picks**: members choose 4 golfers under the cap until the lock time. Other
    teams' picks stay hidden until then.
-3. **Payouts**: after the event, choose **Load from ESPN** (or paste the
+3. **Payouts**: after the event, choose **Load from Slash Golf** (or paste the
    leaderboard or `name  $amount` lines), check the matches, and post. The money
    list updates.
 
@@ -79,23 +79,33 @@ playoff event's results before the next one locks.
 
 ## Live leaderboard
 
-During tournament week each tournament page shows ESPN's leaderboard, refreshed
-about once a minute. After the lock it also ranks the league's teams for the
-week. Money shown during play is a projection and does not touch the money list
-until the commissioner posts results.
+Live scores and prize money come from the Slash Golf **Live Golf Data** API.
 
-- The app matches the ESPN event by name. If it picks none or the wrong one,
-  choose it on the tournament's Commissioner page.
-- Final prize money comes from ESPN when ESPN has it.
-- Some events, including the Hero World Challenge, have had no prize money in
-  ESPN's feed. Save a **payout table** (one amount per line, first place first)
-  and ties are split for you. `events/hero-world-challenge-payouts-2025.txt` has
-  the 2025 Hero amounts; no 2026 table was found.
-- Without a payout table, projections use a typical split of the purse. Those
-  estimates can't be loaded as results.
-- ESPN's feed is free but unofficial and undocumented. It can change or stop
-  without notice, and ESPN's terms may not allow automated use. Pasting results
-  always works.
+### Add your key
+
+1. Sign up through the link on https://slashgolf.dev and subscribe to the free
+   Basic plan on RapidAPI. The plan allows going over its limit, so check what
+   overages cost before subscribing.
+2. In Railway, add a variable named `GOLF_API_KEY` with your RapidAPI key. Keep
+   the key out of this repository. Without it, live scoring is simply off.
+
+### How it behaves
+
+- During tournament week each tournament page shows the leaderboard. After the
+  lock it also ranks the league's teams for the week. Money shown during play is
+  a projection until the commissioner posts results.
+- To stay inside the free plan's 250 monthly requests, the app asks at most once
+  every 20 minutes during play, saves every answer, and stops at 240 requests in
+  any 31 days. `GOLF_API_MONTHLY_LIMIT` changes that cap. Other apps using the
+  same key are not counted.
+- The app matches the event by name. If it picks none or the wrong one, choose
+  it on the tournament's Commissioner page.
+- Official earnings usually appear a few hours after a tournament ends. Then
+  **Load from Slash Golf** fills in the results for you to check and post.
+- If an event has no earnings, save a **payout table** (one amount per line,
+  first place first); ties are split for you.
+  `events/hero-world-challenge-payouts-2025.txt` has the 2025 Hero amounts.
+- Pasting results by hand always works.
 
 ## Rules you can change (Commissioner page)
 

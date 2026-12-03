@@ -39,8 +39,9 @@ async function readJson(req) {
   throw new HttpError(400, 'Invalid request.');
 }
 
-export function createApp({ dbPath, setupCode, now = Date.now, behindRailway = false, feed = createFeed({ now }) }) {
+export function createApp({ dbPath, setupCode, now = Date.now, behindRailway = false, feedOptions = {} }) {
   const db = openDb(dbPath);
+  const feed = createFeed({ db, now, ...feedOptions });
   const routes = buildRoutes({ db, now, setupCode, feed }).map(([method, path, access, handler]) => ({
     method, access, handler,
     pattern: new RegExp(`^${path.replace(/:(\w+)/g, '(?<$1>\\d+)')}$`),
@@ -129,10 +130,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const setupCode = process.env.SETUP_CODE || randomCode(8);
   const port = Number(process.env.PORT ?? 3000);
   const host = process.env.HOST ?? (behindRailway ? '0.0.0.0' : '127.0.0.1');
-  const { server, db } = createApp({ dbPath, setupCode, behindRailway });
+  const feedOptions = { key: process.env.GOLF_API_KEY?.trim() };
+  const limit = Number(process.env.GOLF_API_MONTHLY_LIMIT);
+  if (limit > 0) feedOptions.limit = limit;
+  const { server, db } = createApp({ dbPath, setupCode, behindRailway, feedOptions });
   server.listen(port, host, () => {
     console.log(`Fantasy Golf listening on port ${port}, saving to ${dbPath}`);
     if (!behindRailway) console.log(`Open http://localhost:${port}`);
+    if (!feedOptions.key) console.log('Live scoring is off until GOLF_API_KEY is set.');
     if (!db.prepare('SELECT 1 FROM league').get()) {
       console.log(process.env.SETUP_CODE
         ? 'League not set up yet. Use your SETUP_CODE to create it.'
