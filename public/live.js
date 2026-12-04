@@ -13,6 +13,7 @@ const time = (iso) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric
 const isFinalMoney = (data) => data.state === 'post' && data.source !== null && data.source !== 'estimate';
 const note = (data) => `${data.source ? `${SOURCE[data.source]} ` : ''}${isFinalMoney(data) ? '' : 'Nothing counts until the commissioner posts results. '}Scores from Slash Golf, refreshed about every 20 minutes.`;
 const status = (data) => `${data.eventName} · ${data.statusText} · updated ${time(data.fetchedAt)}`;
+const amount = (value) => (value === null || value === undefined ? '–' : money(value));
 
 // "1", "T2", "T2", "4" for a list already sorted by money.
 export function ranks(rows) {
@@ -23,18 +24,44 @@ export function ranks(rows) {
   });
 }
 
-// Team standings; each team opens to show its golfers.
-export function teamList(teams, myTeamId, showMoney) {
-  const places = showMoney ? ranks(teams) : teams.map(() => '–');
-  return teams.map((t, i) => h('details', { class: `entry ${t.teamId === myTeamId ? 'mine' : ''}`, 'data-team': String(t.teamId) },
-    h('summary', {},
-      h('span', {}, h('b', { class: 'place' }, places[i]), t.teamName),
-      h('span', {}, showMoney ? money(t.money) : '')),
-    t.golfers.length
-      ? h('ul', {}, t.golfers.map((g) => h('li', {},
-        h('span', {}, [g.position, g.name, g.toPar].filter(Boolean).join('  ')),
-        h('span', {}, g.money === null || !showMoney ? '' : money(g.money)))))
-      : h('p', { class: 'muted' }, 'No lineup submitted.')));
+function rosterTable(golfers, heading) {
+  // Posted results have no positions or scores, only money.
+  const scored = golfers.some((g) => g.position !== undefined);
+  return dataTable(
+    [...(scored ? [['Pos', 'num']] : []), ['Golfer', ''], ...(scored ? [['Score', 'num']] : []), [heading, 'num']],
+    golfers.map((g) => [...(scored ? [g.position] : []), g.name, ...(scored ? [g.toPar] : []), amount(g.money)]),
+  );
+}
+
+// The fantasy leaderboard. Clicking a team's name shows its golfers.
+// `open` is a Set of team ids, kept by the caller so a refresh leaves them open.
+export function teamTable(teams, { myTeamId, heading, ranked, open, lockAt }) {
+  const places = ranked ? ranks(teams) : teams.map(() => '–');
+  const rows = teams.flatMap((team, i) => {
+    const mine = team.teamId === myTeamId;
+    let roster;
+    if (team.hidden) roster = h('p', { class: 'muted' }, `Golfers are hidden until picks lock, ${when(lockAt)}.`);
+    else if (!team.golfers.length) roster = h('p', { class: 'muted' }, 'No lineup submitted.');
+    else roster = rosterTable(team.golfers, heading === 'Total' ? 'Money' : heading);
+    const detail = h('tr', { class: 'roster', hidden: !open.has(team.teamId) }, h('td', { colspan: 3 }, roster));
+    const name = h('button', {
+      type: 'button', class: 'team-name', 'aria-expanded': String(open.has(team.teamId)),
+      onclick: () => {
+        const show = detail.hidden;
+        detail.hidden = !show;
+        name.setAttribute('aria-expanded', String(show));
+        if (show) open.add(team.teamId); else open.delete(team.teamId);
+      },
+    }, team.teamName);
+    return [
+      h('tr', { class: mine ? 'mine' : '' },
+        h('td', { class: 'num' }, places[i]), h('td', {}, name), h('td', { class: 'num strong' }, amount(team.money))),
+      detail,
+    ];
+  });
+  return h('div', { class: 'scroll' }, h('table', { class: 'teams' },
+    h('thead', {}, h('tr', {}, h('th', { class: 'num' }, 'Pos'), h('th', {}, 'Team'), h('th', { class: 'num' }, heading))),
+    h('tbody', {}, rows)));
 }
 
 function golferTable(data, players) {
@@ -47,6 +74,15 @@ function golferTable(data, players) {
   );
 }
 
+function liveTeams(data, tournament, myTeamId, open) {
+  if (!data.teams.length) return h('p', {}, 'No teams to show.');
+  return teamTable(data.teams, {
+    myTeamId, open, lockAt: tournament.lockAt,
+    heading: isFinalMoney(data) ? 'Total' : 'Projected',
+    ranked: data.locked && data.source !== null,
+  });
+}
+
 // Fetches the live view into `box` now and every minute until the page changes.
 function watch(box, tournamentId, draw, unavailable) {
   let shown = false;
@@ -54,16 +90,10 @@ function watch(box, tournamentId, draw, unavailable) {
   async function refresh() {
     if (shown && !box.isConnected) return; // the page changed, so stop
     if (!loaded || !document.hidden) {
-      // Keep any team the reader has opened.
-      const open = new Set([...box.querySelectorAll('details[open]')].map((d) => d.dataset.team));
       try {
         const data = await api(`/api/tournaments/${tournamentId}/live`);
-        if (data.available) {
-          draw(data);
-          for (const d of box.querySelectorAll('details[data-team]')) d.open = open.has(d.dataset.team);
-        } else {
-          unavailable(data.reason);
-        }
+        if (data.available) draw(data);
+        else unavailable(data.reason);
         loaded = true;
       } catch (err) {
         if (!loaded) unavailable(err.message);
@@ -81,13 +111,14 @@ const message = (title, text) => h('section', { class: 'card' }, h('h2', {}, tit
 // The compact card on a tournament page.
 export function liveCard(tournament, myTeamId) {
   const box = h('div', {}, message('Live leaderboard', 'Loading…'));
+  const open = new Set();
   let showAll = false;
   function draw(data) {
     const players = showAll ? data.players : data.players.filter((p, i) => i < 10 || p.mine);
     box.replaceChildren(h('section', { class: 'card' },
       h('h2', {}, 'Live leaderboard'),
       h('p', { class: 'muted' }, status(data)),
-      data.teams && [h('h3', {}, isFinalMoney(data) ? 'Teams this week' : 'Teams right now'), teamList(data.teams, myTeamId, data.source !== null), h('h3', {}, 'Golfers')],
+      data.locked && [h('h3', {}, 'Fantasy teams'), liveTeams(data, tournament, myTeamId, open), h('h3', {}, 'Golfers')],
       golferTable(data, players),
       data.players.length > 10 && h('button', { class: 'secondary', onclick: () => { showAll = !showAll; draw(data); } },
         showAll ? 'Show fewer' : `Show all ${data.players.length}`),
@@ -96,39 +127,22 @@ export function liveCard(tournament, myTeamId) {
   return watch(box, tournament.id, draw, (reason) => box.replaceChildren(message('Live leaderboard', reason)));
 }
 
-// Fantasy teams first, then the whole tournament field.
+// Both tabs of the Leaderboard page. Each section is marked with its tab.
 export function liveBoard(tournament, myTeamId) {
   const box = h('div', {}, message('Leaderboard', 'Loading…'));
+  const open = new Set();
   function draw(data) {
-    const hasMoney = data.source !== null;
-    const mine = data.players.filter((p) => p.mine);
-    let teams;
-    if (data.teams) {
-      let intro = 'Projected earnings appear once play starts and prize money is known.';
-      if (hasMoney) {
-        intro = isFinalMoney(data)
-          ? 'What each team earned.'
-          : 'What each team would earn if the tournament ended right now. Tap a team to see its golfers.';
-      }
-      teams = [
-        h('p', { class: 'muted' }, intro),
-        data.teams.length ? teamList(data.teams, myTeamId, hasMoney) : h('p', {}, 'No teams to show.'),
-      ];
-    } else {
-      const total = mine.reduce((a, p) => a + (p.money ?? 0), 0);
-      const names = mine.map((p) => p.name).join(', ');
-      teams = [
-        h('p', { class: 'muted' }, `Other teams stay hidden until picks lock, ${when(tournament.lockAt)}.`),
-        mine.length
-          ? h('p', {}, hasMoney
-            ? ['Your team right now: ', h('strong', {}, money(total)), ` from ${names}.`]
-            : `Your golfers: ${names}.`)
-          : h('p', {}, h('a', { href: `#/t/${tournament.id}` }, 'Make your picks'), ' to see your team here.'),
-      ];
-    }
+    let intro = 'Click a team to see its golfers.';
+    if (!data.locked) intro = `Other teams’ golfers and totals stay hidden until picks lock, ${when(tournament.lockAt)}. Click your team to see yours.`;
+    else if (data.source === null) intro = 'Totals appear once play starts and prize money is known. Click a team to see its golfers.';
+    else if (!isFinalMoney(data)) intro = 'What each team would earn if the tournament ended right now. Click a team to see its golfers.';
     box.replaceChildren(
-      h('section', { class: 'card' }, h('h2', {}, isFinalMoney(data) ? 'Fantasy teams' : 'Fantasy teams: projected'), teams),
-      h('section', { class: 'card' },
+      h('section', { class: 'card', 'data-panel': 'fantasy' },
+        h('h2', {}, 'Fantasy leaderboard'),
+        h('p', { class: 'muted' }, intro),
+        liveTeams(data, tournament, myTeamId, open),
+        h('small', {}, note(data))),
+      h('section', { class: 'card', 'data-panel': 'tournament' },
         h('h2', {}, 'Tournament leaderboard'),
         h('p', { class: 'muted' }, status(data)),
         golferTable(data, data.players),

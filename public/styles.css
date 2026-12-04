@@ -97,14 +97,17 @@ tr.out { opacity: .5; }
 ul.notice { list-style-position: inside; }
 .code { font: 700 1.8rem ui-monospace, Menlo, monospace; letter-spacing: .15em; }
 h3 { font-size: .95rem; margin: .75rem 0 .25rem; }
-.entry summary { display: flex; justify-content: space-between; gap: .75rem; color: var(--text); }
-.entry summary::before { content: '▸'; color: var(--muted); }
-.entry[open] summary::before { content: '▾'; }
-.entry summary span:first-of-type { margin-right: auto; }
-.place { display: inline-block; min-width: 2.4rem; font-variant-numeric: tabular-nums; }
-details.entry { margin-top: 0; }
-.entry li { gap: .75rem; white-space: pre-wrap; }
 details { margin-top: .75rem; }
+.switch { display: flex; gap: .25rem; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: .25rem; margin-bottom: 1rem; }
+.switch button { flex: 1; background: transparent; border-color: transparent; color: var(--muted); }
+.switch button[aria-selected="true"] { background: var(--green); border-color: var(--green); color: var(--card); }
+.panels[data-tab="fantasy"] [data-panel="tournament"], .panels[data-tab="tournament"] [data-panel="fantasy"] { display: none; }
+button.team-name { background: none; border: 0; padding: .1rem 0; color: var(--green); text-align: left; }
+button.team-name::after { content: ' ▸'; color: var(--muted); }
+button.team-name[aria-expanded="true"]::after { content: ' ▾'; }
+.teams tr.roster > td { background: var(--bg); padding: .25rem .5rem .5rem; }
+.roster td, .roster th { font-size: .85rem; }
+.roster p { margin: .35rem 0; }
 summary { cursor: pointer; color: var(--green); font-weight: 600; }
 pre { overflow-x: auto; font-size: .8rem; }
 

@@ -131,6 +131,12 @@ test('live scores, hidden picks, and loading results', async (t) => {
   };
   await call('/api/setup', 'POST', { setupCode: 'S', leagueName: 'L', ownerName: 'O', teamName: 'T', username: 'user1', password: 'test-password-1' });
   const { id } = (await call('/api/admin/tournaments', 'POST', { name: 'Hero World Challenge', lockAt: '2026-12-04T12:00:00Z', stage: 0 })).data;
+  const boss = cookie;
+  const { inviteCode } = (await call('/api/state')).data.league;
+  cookie = '';
+  await call('/api/join', 'POST', { inviteCode, ownerName: 'P', teamName: 'Other', username: 'user2', password: 'test-password-1' });
+  const rival = cookie;
+  cookie = boss;
   await call(`/api/admin/tournaments/${id}/field`, 'PUT', { text: names.map((n) => `${n}, 20`).join('\n') });
   const { field } = (await call(`/api/tournaments/${id}`)).data;
   const picks = ['Alpha Ace', 'Bravo Birdie', 'Charlie Chip', 'Echo Eagle'].map((n) => field.find((g) => g.name === n).golferId);
@@ -138,14 +144,24 @@ test('live scores, hidden picks, and loading results', async (t) => {
 
   let live = (await call(`/api/tournaments/${id}/live`)).data;
   assert.equal(live.available, true);
-  assert.equal(live.teams, null, 'team totals stay hidden before the lock');
+  assert.equal(live.locked, false);
+  assert.ok(live.teams.find((x) => x.teamName === 'T').money > 0, 'your own projection shows before the lock');
+  const asOther = live.teams.find((x) => x.teamName === 'Other');
+  assert.deepEqual([asOther.hidden, asOther.golfers, asOther.money], [true, [], null], 'rivals stay hidden before the lock');
   assert.equal(live.players.filter((p) => p.mine).length, 3);
   assert.equal((await call(`/api/admin/tournaments/${id}/feed-results`, 'POST', {})).status, 409);
+
+  // The rival picks too; nothing of it may reach the first team before the lock.
+  cookie = rival;
+  await call(`/api/tournaments/${id}/lineup`, 'PUT', { golferIds: picks });
+  cookie = boss;
+  const hidden = (await call(`/api/tournaments/${id}/live`)).data.teams.find((x) => x.teamName === 'Other');
+  assert.deepEqual([hidden.golfers, hidden.money], [[], null]);
 
   clock = Date.parse('2026-12-04T13:00:00Z');
   await call(`/api/admin/tournaments/${id}/payout-table`, 'PUT', { text: '1000\n500\n300\n200' });
   live = (await call(`/api/tournaments/${id}/live`)).data;
-  assert.equal(live.teams[0].money, 1800);
+  assert.deepEqual(live.teams.map((x) => [x.hidden, x.money]), [[false, 1800], [false, 1800]]);
   assert.match((await call(`/api/admin/tournaments/${id}/feed-results`, 'POST', {})).data.error, /finished/);
 
   status = 'Official';

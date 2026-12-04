@@ -1,8 +1,24 @@
 // The Leaderboard page: one tournament at a time, the current one by default.
 import { h, api, money, when, dataTable } from './ui.js';
-import { liveBoard, teamList } from './live.js';
+import { liveBoard, teamTable } from './live.js';
 
 const DAY = 86_400_000;
+const TABS = [['fantasy', 'Fantasy'], ['tournament', 'Tournament']];
+let activeTab = 'fantasy'; // remembered while the app is open
+
+// Switching tabs only changes which section shows, so nothing reloads.
+function tabbed(body) {
+  const panels = h('div', { class: 'panels', 'data-tab': activeTab }, body);
+  const buttons = TABS.map(([id, label]) => h('button', {
+    type: 'button', role: 'tab', 'aria-selected': String(id === activeTab),
+    onclick: () => {
+      activeTab = id;
+      panels.dataset.tab = id;
+      for (const [i, b] of buttons.entries()) b.setAttribute('aria-selected', String(TABS[i][0] === id));
+    },
+  }, label));
+  return [h('div', { class: 'switch', role: 'tablist' }, buttons), panels];
+}
 
 // The tournament being played, else the next one this week, else the latest played.
 export function currentTournament(events, now = Date.now()) {
@@ -26,8 +42,11 @@ async function finalBoard(id, myTeamId) {
   const mine = new Set(t.myPicks.map((p) => p.golferId));
   const paid = t.field.filter((g) => g.payout > 0).sort((a, b) => b.payout - a.payout);
   return [
-    h('section', { class: 'card' }, h('h2', {}, 'Fantasy teams: final'), teamList(teams, myTeamId, true)),
-    h('section', { class: 'card' },
+    h('section', { class: 'card', 'data-panel': 'fantasy' },
+      h('h2', {}, 'Fantasy leaderboard: final'),
+      h('p', { class: 'muted' }, 'Click a team to see its golfers.'),
+      teamTable(teams, { myTeamId, heading: 'Total', ranked: true, open: new Set() })),
+    h('section', { class: 'card', 'data-panel': 'tournament' },
       h('h2', {}, 'Tournament prize money'),
       dataTable([['Golfer', ''], ['Money', 'num strong']], paid.map((g) => [g.name, money(g.payout)]),
         paid.map((g) => (mine.has(g.golferId) ? 'mine' : '')))),
@@ -58,6 +77,6 @@ export async function leaderboardPage(id, myTeamId) {
       listed.length > 1 ? picker : h('h2', {}, chosen.name),
       h('p', { class: 'muted' }, `${chosen.locked ? 'Picks locked' : 'Picks lock'} ${when(chosen.lockAt)}`),
       h('a', { href: `#/t/${chosen.id}` }, chosen.locked ? 'View tournament' : 'Edit your lineup')),
-    body,
+    upcoming ? body : tabbed(body),
   ];
 }
